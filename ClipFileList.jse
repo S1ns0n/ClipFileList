@@ -1,0 +1,128 @@
+var shell = WScript.CreateObject("WScript.Shell");
+var fso = WScript.CreateObject("Scripting.FileSystemObject");
+
+if (WScript.Arguments.length > 0) {
+    var folderPath = WScript.Arguments(0);
+    
+    if (!fso.FolderExists(folderPath)) {
+        shell.Popup("Папка не найдена:\n" + folderPath, 0, "ClipFileList", 16);
+        WScript.Quit(1);
+    }
+    
+    var folder = fso.GetFolder(folderPath);
+    var files = new Enumerator(folder.Files);
+    var names = [];
+    var count = 0;
+    
+    for (; !files.atEnd(); files.moveNext()) {
+        names.push(files.item().Name);
+        count++;
+    }
+    
+    if (count === 0) {
+        shell.Popup("В папке нет файлов.", 0, "ClipFileList", 64);
+        WScript.Quit(0);
+    }
+    
+    var tempFile = shell.ExpandEnvironmentStrings("%TEMP%") + "\\clipfilelist_temp.txt";
+    var ts = fso.CreateTextFile(tempFile, true, true);
+    ts.Write(names.join("\r\n"));
+    ts.Close();
+    
+    shell.Run('cmd.exe /c clip.exe < "' + tempFile + '"', 0, true);
+    fso.DeleteFile(tempFile);
+    
+    shell.Popup("Скопировано файлов: " + count, 0, "ClipFileList", 64);
+    WScript.Quit(0);
+}
+
+var appName = "ClipFileList";
+var scriptPath = WScript.ScriptFullName;
+var appFolder = shell.ExpandEnvironmentStrings("%LocalAppData%") + "\\ClipFileList";
+var destPath = appFolder + "\\ClipFileList.jse";
+
+var result = shell.Popup(
+    "ClipFileList — Установщик\n\n" +
+    "1. Установить в контекстное меню\n" +
+    "2. Удалить из контекстного меню\n" +
+    "3. Выход",
+    0,
+    appName,
+    3 + 32
+);
+
+switch (result) {
+    case 6:
+        install();
+        break;
+    case 7:
+        uninstall();
+        break;
+    default:
+        WScript.Quit(0);
+}
+
+function install() {
+    try {
+        if (!fso.FolderExists(appFolder)) {
+            fso.CreateFolder(appFolder);
+        }
+        
+        shell.Run('cmd.exe /c copy /y "' + scriptPath + '" "' + destPath + '"', 0, true);
+        
+        var iconSource = scriptPath.substring(0, scriptPath.lastIndexOf("\\") + 1) + "icon.ico";
+        var iconDest = appFolder + "\\icon.ico";
+        
+        if (fso.FileExists(iconSource)) {
+            shell.Run('cmd.exe /c copy /y "' + iconSource + '" "' + iconDest + '"', 0, true);
+        }
+        
+        var iconPath = fso.FileExists(iconSource) 
+            ? iconDest.replace(/\\/g, "\\\\") 
+            : "shell32.dll,272";
+        
+        var regFile = appFolder + "\\install.reg";
+        var regContent = 
+            "Windows Registry Editor Version 5.00\r\n\r\n" +
+            "[HKEY_CLASSES_ROOT\\Directory\\shell\\ClipFileList]\r\n" +
+            "@=\"Копировать имена файлов\"\r\n" +
+            "\"Icon\"=\"" + iconPath + "\"\r\n\r\n" +
+            "[HKEY_CLASSES_ROOT\\Directory\\shell\\ClipFileList\\command]\r\n" +
+            "@=\"wscript.exe \\\"" + destPath.replace(/\\/g, "\\\\") + "\\\" \\\"%1\\\"\"\r\n";
+        
+        var ts = fso.CreateTextFile(regFile, true, true);
+        ts.Write(regContent);
+        ts.Close();
+        
+        shell.Run("regedit.exe /s \"" + regFile + "\"", 0, true);
+        fso.DeleteFile(regFile);
+        
+        shell.Popup("Установка завершена!\n\nФайл: " + destPath, 0, appName, 64);
+    } catch (e) {
+        shell.Popup("Ошибка установки:\n" + e.message, 0, appName, 16);
+    }
+}
+
+function uninstall() {
+    try {
+        var regFile = appFolder + "\\uninstall.reg";
+        var regContent = 
+            "Windows Registry Editor Version 5.00\r\n\r\n" +
+            "[-HKEY_CLASSES_ROOT\\Directory\\shell\\ClipFileList]\r\n";
+        
+        var ts = fso.CreateTextFile(regFile, true, true);
+        ts.Write(regContent);
+        ts.Close();
+        
+        shell.Run("regedit.exe /s \"" + regFile + "\"", 0, true);
+        fso.DeleteFile(regFile);
+        
+        if (fso.FolderExists(appFolder)) {
+            fso.DeleteFolder(appFolder, true);
+        }
+        
+        shell.Popup("Программа полностью удалена.", 0, appName, 64);
+    } catch (e) {
+        shell.Popup("Ошибка удаления:\n" + e.message, 0, appName, 16);
+    }
+}
